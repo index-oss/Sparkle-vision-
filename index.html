@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>SparkleVision</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+</head>
+<body>
+  <video id="video" autoplay playsinline style="transform: scaleX(-1); display:none;"></video>
+  <canvas id="output"></canvas>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('output');
+    const ctx = canvas.getContext('2d');
+
+    navigator.mediaDevices.getUserMedia({ video: true }).then(stream => {
+      video.srcObject = stream;
+    });
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.7
+    });
+
+    hands.onResults(results => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      // Draw semi-transparent background to create fade trail
+      ctx.fillStyle = "rgba(0,0,0,0.2)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+      if (results.multiHandLandmarks) {
+        for (const landmarks of results.multiHandLandmarks) {
+          for (const point of landmarks) {
+            // Random sparkle size and slight jitter
+            const size = 3 + Math.random() * 3;
+            const jitterX = (Math.random() - 0.5) * 4;
+            const jitterY = (Math.random() - 0.5) * 4;
+
+            ctx.beginPath();
+            ctx.arc(point.x * canvas.width + jitterX,
+                    point.y * canvas.height + jitterY,
+                    size, 0, Math.PI * 2);
+
+            ctx.fillStyle = `hsla(${Math.random() * 360}, 100%, 70%, 0.9)`;
+            ctx.shadowColor = ctx.fillStyle;
+            ctx.shadowBlur = 15;
+            ctx.fill();
+          }
+        }
+      }
+    });
+
+    async function detect() {
+      await hands.send({ image: video });
+      requestAnimationFrame(detect);
+    }
+
+    video.onloadeddata = detect;
+  </script>
+</body>
+</html>
