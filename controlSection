@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SparkleVision — Upgraded</title>
+
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <style>
+    :root{
+      --panel-bg: rgba(15, 17, 27, 0.6);
+      --text: #f5f6fb;
+      --accent: #8b5cf6;
+      --accent-2: #22d3ee;
+      --muted: #9aa0aa;
+    }
+    html,body{ height:100%; margin:0; background:#05060a; color:var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica Neue, Arial, "Apple Color Emoji","Segoe UI Emoji";
+    }
+    #app{ position:fixed; inset:0; overflow:hidden; }
+    canvas{ position:absolute; inset:0; width:100%; height:100%; }
+    video{ position:fixed; top:-9999px; left:-9999px; width:1px; height:1px; opacity:0; pointer-events:none; }
+
+    /* Control Panel */
+    .panel{ position:fixed; right:12px; top:12px; width:min(92vw, 360px); max-height:86vh; overflow:auto;
+      backdrop-filter: blur(10px); background:var(--panel-bg);
+      border:1px solid rgba(255,255,255,0.08); border-radius:16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35); padding:14px 14px 10px;
+    }
+    .title{ display:flex; align-items:center; justify-content:space-between; font-weight:700; letter-spacing:.3px; margin-bottom:6px; }
+    .badges{ display:flex; gap:6px; }
+    .badge{ font-size:11px; padding:3px 7px; border-radius:999px; border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.04); color:#cbd5e1; }
+    .row{ display:flex; align-items:center; gap:10px; margin:8px 0; }
+    .row label{ flex: 0 0 42%; font-size: 13px; color: var(--muted); }
+    .row input[type="range"], .row select{ flex:1; }
+    .section{ margin-top:8px; padding-top:8px; border-top:1px dashed rgba(255,255,255,0.06); }
+    .footer{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; font-size:12px; color:#cbd5e1; }
+    .btn{ cursor:pointer; padding:8px 10px; border-radius:10px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border:0; color:#0b0c10; font-weight:700; letter-spacing:.2px; }
+    .btn:active{ transform: translateY(1px); }
+
+    .switch{ position:relative; width:42px; height:24px; display:inline-block; }
+    .switch input{ display:none; }
+    .slider{ position:absolute; cursor:pointer; inset:0; background:#3b3f4b; transition:.2s; border-radius:999px; }
+    .slider:before{ content:""; position:absolute; height:18px; width:18px; left:3px; top:3px; background:white; border-radius:50%; transition:.2s; }
+    input:checked + .slider{ background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+    input:checked + .slider:before{ transform: translateX(18px); }
+
+    @supports(padding:max(0px)){
+      .panel{ top:max(12px, env(safe-area-inset-top)); right:max(12px, env(safe-area-inset-right)); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="fx"></canvas>
+    <video id="video" autoplay playsinline></video>
+  </div>
+
+  <!-- Controls -->
+  <aside class="panel" id="panel">
+    <div class="title">
+      <div>✨ SparkleVision Pro</div>
+      <div class="badges">
+        <span class="badge" id="fps">0 FPS</span>
+        <span class="badge" id="hands">0 hands</span>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>Mode</label>
+      <select id="mode">
+        <option value="sparkle">Sparkle</option>
+        <option value="rainbow">Rainbow Trails</option>
+        <option value="fire">Fire</option>
+        <option value="galaxy">Galaxy</option>
+      </select>
+    </div>
+
+    <div class="row"><label>Particles / point</label><input type="range" id="emission" min="1" max="20" step="1" value="6"></div>
+    <div class="row"><label>Base Size</label><input type="range" id="size" min="1" max="12" step="1" value="5"></div>
+    <div class="row"><label>Trail Fade</label><input type="range" id="trail" min="0" max="0.5" step="0.01" value="0.18"></div>
+    <div class="row"><label>Glow</label><input type="range" id="glow" min="0" max="40" step="1" value="16"></div>
+    <div class="row"><label>Gravity</label><input type="range" id="gravity" min="-0.2" max="0.4" step="0.01" value="0.02"></div>
+    <div class="row"><label>Wind</label><input type="range" id="wind" min="-0.3" max="0.3" step="0.01" value="0.0"></div>
+
+    <div class="row">
+      <label>Palette</label>
+      <select id="palette">
+        <option value="neon">Neon</option>
+        <option value="gold">Gold</option>
+        <option value="pastel">Pastel</option>
+        <option value="ocean">Ocean</option>
+        <option value="random">Random</option>
+      </select>
+    </div>
+
+    <div class="section">
+      <div class="row"><label>Show Landmarks</label><label class="switch"><input id="showLM" type="checkbox"><span class="slider"></span></label></div>
+      <div class="row"><label>Audio Reactive</label><label class="switch"><input id="audioReactive" type="checkbox"><span class="slider"></span></label></div>
+      <div class="row"><label>Mirror Output</label><label class="switch"><input id="mirror" type="checkbox" checked><span class="slider"></span></label></div>
+    </div>
+
+    <div class="footer">
+      <button class="btn" id="reset">Reset</button>
+      <span class="help">Tip: Galaxy mode + low gravity</span>
+    </div>
+  </aside>
+
+  <script>
+  // ====== DOM ======
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('fx');
+  const ctx = canvas.getContext('2d');
+  const ui = {
+    mode: document.getElementById('mode'),
+    emission: document.getElementById('emission'),
+    size: document.getElementById('size'),
+    trail: document.getElementById('trail'),
+    glow: document.getElementById('glow'),
+    gravity: document.getElementById('gravity'),
+    wind: document.getElementById('wind'),
+    palette: document.getElementById('palette'),
+    showLM: document.getElementById('showLM'),
+    audioReactive: document.getElementById('audioReactive'),
+    mirror: document.getElementById('mirror'),
+    reset: document.getElementById('reset'),
+  };
+  const fpsEl = document.getElementById('fps');
+  const handsEl = document.getElementById('hands');
+
+  // ====== Size / DPR ======
+  function fitCanvas(){
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  new ResizeObserver(fitCanvas).observe(canvas);
+
+  // ====== Camera ======
+  async function initCamera(){
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    video.srcObject = stream;
+    await video.play();
+  }
+
+  // ====== Audio (optional) ======
+  let audioCtx, analyser, audioData;
+  async function enableAudioReactive(){
+    if(analyser) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser);
+    audioData = new Uint8Array(analyser.frequencyBinCount);
+  }
+  function getAudioLevel(){
+    if(!analyser) return 0;
+    analyser.getByteFrequencyData(audioData);
+    // Simple RMS-ish: average of bins normalized 0..1
+    let sum=0;
+    for(let i=0;i<audioData.length;i++) sum += audioData[i];
+    return Math.min(1, (sum / (audioData.length*255)) * 1.6);
+  }
+
+  // ====== Palettes ======
+  function pickPalette(p, t, i=0){
+    // returns a CSS color string
+    const rand = Math.random;
+    switch(p){
+      case 'gold': {
+        // warm golden hues
+        const h = 35 + rand()*20;
+        const s = 90 + rand()*10;
+        const l = 55 + rand()*10;
+        return `hsla(${h}, ${s}%, ${l}%, 0.95)`;
+      }
+      case 'pastel': {
+        const h = (t*40 + i*25 + rand()*30) % 360;
+        return `hsla(${h}, 70%, 80%, 0.9)`;
+      }
+      case 'ocean': {
+        const h = 180 + rand()*80; // teal -> blue
+        return `hsla(${h}, 90%, 60%, 0.95)`;
+      }
+      case 'random': {
+        return `hsla(${rand()*360}, 100%, 70%, 0.95)`;
+      }
+      case 'neon':
+      default: {
+        const h = (t*120 + i*15 + Math.random()*60) % 360;
+        return `hsla(${h}, 100%, 65%, 0.95)`;
+      }
+    }
+  }
+
+  // ====== Particles ======
+  const particles = [];
+  const MAX_PARTICLES = 5000;
+
+  function makeParticle(x, y, mode, baseSize, palette, t){
+    // velocity depends on mode
+    let vx = (Math.random()-0.5)*2.2;
+    let vy = (Math.random()-0.5)*2.2;
+    if(mode === 'fire'){ vy -= Math.random()*2.0; } // upward
+    if(mode === 'rainbow'){ vx*=1.2; vy*=1.2; }
+    const size = baseSize + Math.random()*baseSize*0.8;
+    return {
+      x, y, vx, vy, life: 1, age: 0, size,
+      color: pickPalette(palette, t, Math.floor(Math.random()*10)),
+      shape: (mode==='galaxy') ? 'star' : (Math.random()<0.2 ? 'star' : 'dot'),
+      spin: (Math.random()-0.5)*0.2,
+      angle: Math.random()*Math.PI*2
+    };
+  }
+
+  function stepParticles(dt, gravity, wind){
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i];
+      p.vx += wind * dt * 60 * 0.02;
+      p.vy += gravity * dt * 60 * 0.02;
+      p.x += p.vx * (dt*60);
+      p.y += p.vy * (dt*60);
+      p.age += dt;
+      p.life -= dt * 0.6; // fade
+      p.angle += p.spin * (dt*60);
+      if(p.life <= 0 || p.x<-50 || p.x>canvas.width+50 || p.y<-50 || p.y>canvas.height+50){
+        particles.splice(i,1);
+      }
+    }
+  }
+
+  function drawStar(x,y,r,rot){
+    const spikes = 5;
+    const step = Math.PI / spikes;
+    ctx.beginPath();
+    let angle = rot;
+    for (let i = 0; i < spikes; i++) {
+      ctx.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
+      angle += step;
+      ctx.lineTo(x + Math.cos(angle) * (r*0.45), y + Math.sin(angle) * (r*0.45));
+      angle += step;
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function renderParticles(glow){
+    ctx.save();
+    ctx.shadowBlur = glow;
+    for(const p of particles){
+      ctx.shadowColor = p.color;
+      ctx.fillStyle = p.color;
+      if(p.shape === 'star'){
+        drawStar(p.x, p.y, Math.max(0.5, p.size * p.life), p.angle);
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(0.5, p.size * p.life), 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // ====== Backgrounds ======
+  function renderBackground(mode, t){
+    // Trail fade
+    const fade = parseFloat(ui.trail.value || "0.18");
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = `rgba(5,6,10,${fade})`;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // Extra background flair for some modes
+    if(mode === 'galaxy'){
+      // subtle vignette
+      const g = ctx.createRadialGradient(canvas.width*0.5, canvas.height*0.5, 10, canvas.width*0.5, canvas.height*0.5, Math.max(canvas.width,canvas.height)*0.7);
+      g.addColorStop(0, 'rgba(10,12,20,0.2)');
+      g.addColorStop(1, 'rgba(0,0,0,0.4)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+
+      // twinkles
+      ctx.save();
+      ctx.globalAlpha = 0.25;
+      for(let i=0;i<30;i++){
+        const x = (Math.sin(t*0.8 + i*7.1)*0.5+0.5)*canvas.width;
+        const y = (Math.cos(t*0.6 + i*5.7)*0.5+0.5)*canvas.height;
+        ctx.beginPath();
+        ctx.arc(x, y, 0.8 + (Math.sin(t*3+i)*0.5+0.5)*1.3, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if(mode === 'fire'){
+      // faint vertical heat haze gradient
+      const g = ctx.createLinearGradient(0, canvas.height, 0, 0);
+      g.addColorStop(0, 'rgba(20,6,0,0.22)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+    }
+  }
+
+  // ====== Hand Tracking ======
+  let latestLandmarks = [];
+  const hands = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+  hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
+  });
+  hands.onResults((results) => {
+    // Update hands count badge
+    const count = results.multiHandLandmarks ? results.multiHandLandmarks.length : 0;
+    handsEl.textContent = `${count} hand${count===1?'':'s'}`;
+    latestLandmarks = results.multiHandLandmarks || [];
+  });
+
+  // Feed frames to MediaPipe in our render loop
+  async function processFrame(){
+    // Send the current video frame to MediaPipe
+    if(video.readyState >= 2){
+      try { await hands.send({ image: video }); } catch(e){}
+    }
+  }
+
+  // ====== Landmark Helpers ======
+  function landmarkToXY(lm){
+    const x = lm.x * canvas.width;
+    const y = lm.y * canvas.height;
+    return ui.mirror.checked ? { x: canvas.width - x, y } : { x, y };
+  }
+
+  function drawLandmarks(){
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.25)";
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    for(const lms of latestLandmarks){
+      // connections (simple: lines between sequential points)
+      for(let i=1;i<lms.length;i++){
+        const a = landmarkToXY(lms[i-1]);
+        const b = landmarkToXY(lms[i]);
+        ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+      }
+      // points
+      for(const lm of lms){
+        const p = landmarkToXY(lm);
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI*2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // ====== Main Loop ======
+  let lastTime = performance.now();
+  let frames=0, fps=0, fpsTime=performance.now();
+
+  async function loop(){
+    const now = performance.now();
+    const dt = Math.max(0.0001, (now - lastTime) / 1000);
+    lastTime = now;
+    const t = now / 1000;
+
+    // background / trail
+    renderBackground(ui.mode.value, t);
+
+    // audio reactive
+    const audioLevel = ui.audioReactive.checked ? getAudioLevel() : 0;
+    // spawn particles at each landmark
+    const perPoint = parseInt(ui.emission.value,10);
+    const baseSize = parseFloat(ui.size.value);
+    const mode = ui.mode.value;
+    const palette = ui.palette.value;
+
+    for(const lms of latestLandmarks){
+      for(const lm of lms){
+        const p = landmarkToXY(lm);
+        let emit = perPoint;
+        let size = baseSize;
+        if(ui.audioReactive.checked){
+          emit = Math.max(1, Math.floor(perPoint * (0.6 + audioLevel*1.6)));
+          size = baseSize * (0.6 + audioLevel*1.4);
+        }
+        for(let i=0;i<emit;i++){
+          if(particles.length < MAX_PARTICLES){
+            const jitter = 1.2;
+            const nx = p.x + (Math.random()-0.5)*jitter*6;
+            const ny = p.y + (Math.random()-0.5)*jitter*6;
+            particles.push(makeParticle(nx, ny, mode, size, palette, t));
+          }else{
+            // recycle oldest
+            particles.shift();
+            particles.push(makeParticle(p.x,p.y,mode, size, palette, t));
+          }
+        }
+      }
+    }
+
+    // physics + render
+    stepParticles(dt, parseFloat(ui.gravity.value), parseFloat(ui.wind.value));
+    renderParticles(parseFloat(ui.glow.value));
+
+    // optional: landmarks overlay (draw after particles for clarity)
+    if(ui.showLM.checked) drawLandmarks();
+
+    // FPS
+    frames++;
+    if(now - fpsTime >= 500){
+      fps = Math.round(frames * 1000 / (now - fpsTime));
+      fpsEl.textContent = `${fps} FPS`;
+      fpsTime = now; frames = 0;
+    }
+
+    // call mediapipe
+    await processFrame();
+
+    requestAnimationFrame(loop);
+  }
+
+  // ====== UI Events ======
+  ui.reset.addEventListener('click', ()=>{
+    particles.length = 0;
+    ui.mode.value = 'sparkle';
+    ui.emission.value = 6;
+    ui.size.value = 5;
+    ui.trail.value = 0.18;
+    ui.glow.value = 16;
+    ui.gravity.value = 0.02;
+    ui.wind.value = 0.0;
+    ui.palette.value = 'neon';
+    ui.showLM.checked = false;
+    ui.audioReactive.checked = false;
+    ui.mirror.checked = true;
+  });
+
+  ui.audioReactive.addEventListener('change', async (e)=>{
+    if(e.target.checked){
+      try{ await enableAudioReactive(); }catch(err){
+        console.warn('Audio permission denied or unavailable', err);
+        ui.audioReactive.checked = false;
+      }
+    }
+  });
+
+  // ====== Boot ======
+  (async function start(){
+    fitCanvas();
+    await initCamera();
+    // Start the render loop as soon as video can provide frames
+    loop();
+  })();
+  </script>
+</body>
+</html>
